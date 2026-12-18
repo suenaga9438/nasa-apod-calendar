@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+  content="width=device-width,initial-scale=1.0">
+<title>NASA の画像カレンダー</title>
+<link rel="preconnect"
+  href="https://api.nasa.gov">
+<link rel="preconnect"
+  href="https://script.google.com">
+
+<style>
+body{
+  margin:0;
+  font-family:"Yu Gothic UI",sans-serif;
+  background:#111;
+  color:white;
+}
+header{
+  background:#001b44;
+  padding:15px;
+  text-align:center;
+  font-size:28px;
+  font-weight:bold;
+}
+main{
+  width:95%;
+  max-width:980px;
+  margin:auto;
+}
+.speech-highlight{
+    background:#ffd700;
+    color:#000;
+}
+.toolbar{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:15px;
+  margin:20px 0;
+}
+.toolbar button{
+  padding:8px 16px;
+  font-size:16px;
+  cursor:pointer;
+}
+#month{
+  font-size:24px;
+  font-weight:bold;
+  min-width:170px;
+  text-align:center;
+}
+#calendar{
+  width:100%;
+  border-collapse:collapse;
+  table-layout:fixed;
+}
+#calendar th{
+  border:1px solid #666;
+  height:30px;
+  background:#003366;
+}
+#calendar td{
+  border:1px solid #666;
+  height:90px;
+  vertical-align:top;
+  padding:4px;
+}
+.loading{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  height:90px;
+  color:#aaa;
+  font-size:14px;
+}
+#calendar td img{
+  width:100%;
+  height:100%;
+  object-fit: cover;
+}
+.week{
+  background:#003366;
+  text-align:center;
+  font-weight:bold;
+  height:30px;
+}
+.sunday{
+  color:red;
+}
+.saturday{
+  color:#66ccff;
+}
+.today{
+  background:#ffd700;
+  color:black !important;
+  font-weight:bold;
+  border:2px solid orange;
+}
+#apod{
+  text-align:center;
+  margin:30px 0;
+}
+#apod img{
+  width:100%;
+  max-width:640px;
+  height:auto;
+}
+.speechPhrase {
+    transition: background-color 0.1s;
+}
+.speechPhrase.speaking {
+    background-color: #ffff00 !important;
+}
+</style>
+</head>
+
+<body onload="init()">
+
+<header>
+    NASA 画像カレンダー
+</header>
+
+<main>
+<div class="toolbar">
+  <button id="prevBtn">
+    ◀ 前月
+  </button>
+  <span id="month">
+    2026年7月
+  </span>
+  <button id="nextBtn">
+    次月 ▶
+  </button>
+</div>
+<table id="calendar">
+</table>
+<div id="apod">
+</div>
+</main>
+
+<dialog id="dialog">
+  	<h2 id="title"></h2>
+  	<div id="image"></div>
+  	<div id="copyright"></div>
+  	<div id="explanation"></div>
+ 	<input
+    	type="button"
+    	id="langBtn"
+    	value="🇺🇸 クリックで英語"
+    	onclick="toggleLanguage()">
+  	<input
+    	type="button"
+    	id="speakBtn"
+    	value="🔊 読み上げ"
+    	onclick="speakJapanese()">
+ 	 <input
+    	type="button"
+    	id="pauseBtn"
+    	value="⏸️ 一時停止"
+    	onclick="pauseSpeech()">
+  	<input
+    	type="button"
+    	id="resumeBtn"
+    	value="▶️ 再開"
+    	onclick="resumeSpeech()">
+  	<input
+    	type="button"
+    	id="stopBtn"
+    	value="⏹️ 停止"
+    	onclick="stopSpeech()">
+	<button
+    	onclick="
+      		window.speechSynthesis.cancel();
+      		document.getElementById('dialog').close();">
+   			 閉じる
+	</button>
+</dialog>
+
+<script>
+// alert("JavaScript開始");
+console.log("Javascript開始");
+//const API_KEY = YOUR_API_KEY
+
+const APOD_API =
+"https://science.nasa.gov/wp-json/wp/v2/apod-basic";
+const explanationCache = {};
+let currentLang = "ja";
+let currentDateKey = null;
+const GAS_URL = "https://script.google.com/macros/s/AKfycbw9kLl3vavIYipy4l_p8W7P_5Br4Yh84QDW5cVXc2crnTshVMuBYHOJR3X0LYD9xj3S/exec";
+
+function removeHTML(html){
+    const temp =
+        document.createElement("div");
+    temp.innerHTML = html;
+    return temp.textContent || "";
+}
+
+async function translateText(dateKey){
+  if(explanationCache[dateKey].ja){
+    document.getElementById("explanation").innerText =
+      explanationCache[dateKey].ja;
+      return;
+  }
+  document.getElementById("explanation").innerText =
+    "翻訳中...";
+    try{
+      const res =
+        await fetch(
+          `${GAS_URL}?text=${
+			encodeURIComponent(
+			    removeHTML(
+			        explanationCache[dateKey].en
+			    )
+			)            
+          }`
+        );
+      if(!res.ok){
+        throw new Error(
+          "翻訳サーバーエラー: " +
+          res.status
+        );
+      }
+    const ja =
+      await res.text();
+      // HTMLエラーページが返ってきた場合は保存しない
+    if(
+      ja.includes("<!DOCTYPE html>") ||
+      ja.includes("<html") ||
+      ja.includes("ページが見つかりません") ||
+      ja.includes("現在、ファイルを開くことができません")
+      ){
+        throw new Error(
+          "翻訳結果が正常な文章ではありません"
+        );
+        }
+      explanationCache[dateKey].ja =
+        ja;
+    document.getElementById("explanation").innerText =
+      ja;
+    }catch(error){
+      console.log(
+        "翻訳エラー:",
+        error
+      );
+    document.getElementById("explanation").innerText =
+      explanationCache[dateKey].en;
+    }
+}
+
+async function toggleLanguage(){
+  window.speechSynthesis.cancel();
+  if(!currentDateKey){
+    return;
+  }
+  if(currentLang === "en"){
+    currentLang = "ja";
+    document.getElementById("langBtn").value =
+      "🇺🇸 クリックで英語";
+    await translateText(currentDateKey);
+  }else{
+    currentLang = "en";
+    document.getElementById("langBtn").value =
+      "🇯🇵 クリックで日本語";
+    document.getElementById("explanation").innerText =
+      removeHTML(
+        explanationCache[currentDateKey].en
+      );
+  }
+}
+
+function speakJapanese(){
+  const explanationArea =
+    document.getElementById("explanation");
+  const text =
+    explanationArea.innerText.trim();
+  if(!text){
+    return;
+  }
+  window.speechSynthesis.cancel();
+  let phrases;
+  // 日本語　文節ごとに分割
+  if(currentLang === "ja"){
+    phrases =
+      text.match(
+        /[^。、！？!?]*[。、！？!?]+|[^。、！？!?]+$/g
+      )
+      || [text];
+  }else{
+    // 英語　スペースごとに単語へ分割
+    phrases =
+      text.match(/\S+\s*/g)
+      || [text];
+  }
+  // 黄色表示用の span
+  explanationArea.innerHTML = "";
+  phrases.forEach(
+    function(phrase,index){
+      const span =
+        document.createElement("span");
+      span.textContent =
+        phrase;
+      span.className =
+        "speechPhrase";
+      span.dataset.index =
+        index;
+      explanationArea.appendChild(span);
+    }
+  );
+  // 英語の読み上げ
+//  alert("英語の読み上げ開始");
+  if(currentLang === "en"){
+    const utterance =
+      new SpeechSynthesisUtterance(text);
+	utterance.lang =
+	  "en-US";
+	utterance.voice =
+	  speechSynthesis
+    .getVoices()
+    .find(
+      v =>
+        v.name === "Samantha"
+        &&
+        v.lang === "en-US"
+    );
+    utterance.rate =
+//	  1.0;
+	0.8
+    utterance.pitch =
+      1.0;
+    // 英語の境界イベント
+	utterance.onboundary =
+		function(event){
+		  const charIndex = event.charIndex;
+console.log("読み上げ位置:", charIndex, text.slice(charIndex, charIndex + 15));
+console.log("表示単語:", phrases.find(p => p.trim().length > 0 && text.indexOf(p) <= charIndex && text.indexOf(p) + p.length > charIndex));
+  	// 元の英文から、読み上げ位置を含む単語を探す
+  	const match = text.slice(charIndex).match(/^\s*\S+/);
+  	if(!match){
+    	return;
+  	}
+  	const wordStart =
+    	charIndex + match[0].search(/\S/);
+  	const wordEnd =
+    	wordStart + match[0].trim().length;
+  	// どの表示用 span に属するか調べる
+  	let total = 0;
+  	let foundIndex = -1;
+  	for(let i = 0; i < phrases.length; i++){
+   		const start = total;
+    	const end = start + phrases[i].length;
+    	if(wordStart >= start && wordStart < end){
+      		foundIndex = i;
+      		break;
+    	}
+    	total = end;
+  	}
+  	document
+    .querySelectorAll(".speechPhrase")
+    .forEach(function(el){
+      	el.classList.remove("speaking");
+    });
+	if(foundIndex >= 0){
+    	const span = explanationArea.querySelector(
+    	`[data-index="${foundIndex}"]`
+	    );
+		if(span){
+	  		span.classList.add("speaking");
+	  		console.log("黄色を付けた単語:",span.textContent);
+	  		console.log("背景色:",getComputedStyle(span).backgroundColor,"クラス:",span.className,"CSS:",span.matches(".speechPhrase.speaking"));
+		}
+  	}
+  };
+  // 英語終了
+    utterance.onend =
+      	function(){
+        	document
+          	.querySelectorAll(".speechPhrase")
+          	.forEach(
+            	function(el){el.classList.remove("speaking");
+            	}
+          	);
+      	};
+    window.speechSynthesis.speak(utterance);
+    return;
+  	}
+  	// 日本語
+  	const utterance = new SpeechSynthesisUtterance(text);
+  	utterance.lang = "ja-JP";
+  	utterance.voice = speechSynthesis
+      .getVoices()
+      .find(
+        v =>
+          v.name === "Kyoko"
+          &&
+          v.lang === "ja-JP"
+      );
+  utterance.rate =
+///	0.9
+    1.0;
+  utterance.pitch =
+    1.0;
+  // 日本語の黄色表示
+  utterance.onboundary =
+    function(event){
+      	if(event.name !== "word"){
+        	return;
+      	}
+      	const charIndex = event.charIndex;
+      	let total = 0;
+      	phrases.forEach(
+        	function(phrase,index){
+          	const start = total;
+          	const end = total + phrase.length;
+          	const span = explanationArea.querySelector(`[data-index="${index}"]`);
+          	if(
+            	charIndex >= start && charIndex < end
+          	){
+            document
+              	.querySelectorAll(".speechPhrase")
+              	.forEach(
+                	function(el){el.classList.remove("speaking");
+                	}
+              	);
+            	if(span){
+              		span.classList.add("speaking");
+            	}
+          	}
+          	total = end;
+        	}
+      	);
+    };
+  	utterance.onend =
+    function(){
+      	document.querySelectorAll(".speechPhrase")
+        	.forEach(
+          	function(el){el.classList.remove("speaking");
+          	}
+        	);
+    };
+  	window.speechSynthesis.speak(utterance);
+}
+
+function stopSpeech(){
+  window.speechSynthesis.cancel();
+  document.querySelectorAll(".speechPhrase")
+    .forEach(el => {
+        el.classList.remove("speaking");
+    }
+    );
+}
+
+function pauseSpeech(){
+  window.speechSynthesis.pause();
+}
+
+function resumeSpeech(){
+  window.speechSynthesis.resume();
+}
+
+let target =　new Date();
+let holidayData = {};
+let apodImageUrl = "";
+let apodCache = {};
+
+function showMonth(){
+  const y = target.getFullYear();
+  const m = target.getMonth()+1;
+  document.getElementById("month").textContent =
+    `${y}年${m}月`;
+}
+
+// alert("祝日データ読み込み開始");
+async function loadHoliday(){
+  const res =
+  await fetch(
+    "https://holidays-jp.github.io/api/v1/date.json"
+  );
+  holidayData = await res.json();
+  console.log("祝日データ取得完了");
+}
+
+async function init(){
+  await loadHoliday();
+  showMonth();
+  // まずカレンダーを表示
+  drawCalendar();
+  // その後NASAからデータを取得
+  await getAPODMonth(
+    getMonthStart(),
+    getAPODEnd()
+  );
+  // データ取得後、もう一度カレンダーを更新
+  drawCalendar();
+}
+
+function drawCalendar(){
+    const table = document.getElementById("calendar");
+    table.innerHTML="";
+    const year = target.getFullYear();
+    const month = target.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const lastDate = new Date(year, month + 1, 0).getDate(); 
+	const week=["日","月","火","水","木","金","土"];
+	let tr=document.createElement("tr");
+	for(let i=0;i<7;i++){
+	    const th = document.createElement("th");
+	    th.textContent = week[i];
+	    th.className = "week";
+	    // 日曜日は赤 style の中で sunday は "red" と定義してある。
+	    if(i === 0){
+//	        th.style.color = "red";
+			th.classList.add("sunday");    	}
+	    // 土曜日は青
+	    if(i === 6){
+//	        th.style.color = "#66ccff";
+			th.classList.add("saturday");    	}
+	    tr.appendChild(th);
+}
+    table.appendChild(tr);
+    let day = 1;
+    for(let r=0;r<6;r++){
+    	tr=document.createElement("tr");
+        for(let c=0;c<7;c++){
+          	const td = document.createElement("td");
+          	if((r===0 && c>=firstDay)
+         	   || (r>0 && day<=lastDate))
+          	{
+            td.textContent = day;
+            const dateStr =
+            `${year}-${String(month + 1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+            console.log("カレンダー日付:", dateStr);  
+            const data = apodCache[dateStr];
+            const today = new Date();                   
+            const todayStr =
+            `${today.getFullYear()}-${
+            String(today.getMonth()+1).padStart(2,"0")
+            }-${
+                String(today.getDate()).padStart(2,"0")
+                }`;
+			if(!data){
+	    		if(dateStr > todayStr){
+					td.innerText = "—";
+			}else{
+				td.innerHTML = '<span class="loading">⏳ 取得中…</span>';
+				}
+			}
+	if(data){
+		if(data.media_type === "image"){
+	        const img = document.createElement("img");
+	        img.src = data.hdurl;
+	        img.alt = "NASA APOD";
+	        img.onclick = async function(){await openDialog(data);};
+	        td.appendChild(img);
+    	}
+	  	if(data.media_type === "video"){
+		    const videoBox = document.createElement("div");
+    		videoBox.innerText = "🎬 VIDEO";
+    		videoBox.style.width = "100%";
+    		videoBox.style.height = "100px";
+    		videoBox.style.display = "flex";
+    		videoBox.style.alignItems = "center";
+    		videoBox.style.justifyContent = "center";
+    		videoBox.style.fontSize = "20px";
+    		videoBox.style.fontWeight = "bold";
+    		videoBox.style.cursor = "pointer";
+    		videoBox.onclick = async function(){ await openDialog(data);};
+    		td.appendChild(videoBox);
+    	} 
+　	}
+            const date =
+			// 今日の日付を取得
+            `${year}-${String(month+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+            /* 日曜日 */
+            if(c === 0){
+              td.classList.add("sunday");
+            }
+            /* 土曜日 */
+            if(c === 6){
+              td.classList.add("saturday");
+            }
+            /* 祝日 */
+            if(holidayData[date]){
+              td.classList.add("sunday");
+              /* マウスを乗せると祝日名表示 */
+              td.title = holidayData[date];
+            }
+            /*  今日なら黄色表示　*/
+              	if(date === todayStr){
+            	    td.classList.add("today");
+              	}                   
+              day++;
+          }
+          tr.appendChild(td);
+          }
+            table.appendChild(tr);
+    }
+}
+
+async function openDialog(data){
+    currentLang = "ja";
+    document.getElementById("langBtn").value =
+        "🇺🇸 クリックで英語";
+    const dateKey =
+        data.date;
+    currentDateKey =
+        dateKey;
+    document.getElementById("title").innerText =
+        data.title;
+    const container =
+        document.getElementById("image");
+    container.innerHTML = "";
+    // 画像
+    if(data.media_type === "image"){
+        const img = document.createElement("img");
+        img.src = data.hdurl;
+        img.style.width = "100%";
+        container.appendChild(img);
+    }
+    // VIDEO
+    if(data.media_type === "video"){
+       console.log("VIDEOを表示:",data.url);
+    const videoBox = document.createElement("div");
+    videoBox.style.textAlign = "center";
+    videoBox.style.cursor = "pointer";
+    videoBox.style.padding = "30px";
+    videoBox.style.border = "1px solid #ccc";
+    videoBox.style.borderRadius = "8px";
+    const title = document.createElement("div");
+    title.innerText = "🎬 VIDEO";
+    title.style.fontSize = "28px";
+    title.style.fontWeight = "bold";
+    videoBox.appendChild(title);
+    const message = document.createElement("div");
+    message.innerText = "クリックすると動画を別ウィンドウで再生します";
+    message.style.marginTop = "15px";
+    videoBox.appendChild(message);
+    videoBox.onclick =
+        function(){
+            openVideoWindow(data.url);
+        };
+    container.appendChild(videoBox);
+	}  
+    // 著作権
+    document.getElementById("copyright").innerText =
+    data.copyright
+        ? removeHTML("©" + data.copyright)
+        : "";    
+    // 解説
+    if(!explanationCache[dateKey]){
+        explanationCache[dateKey] = {
+            en: data.explanation,
+            ja: null
+        };
+    }
+ 	if(currentLang === "en"){
+    	document.getElementById("explanation").innerText =
+        	removeHTML(
+            	explanationCache[dateKey].en
+        	);
+	}else{
+    	await translateText(dateKey);
+	}
+    // ダイアログ表示
+    const dialog = document.getElementById("dialog");
+    dialog.showModal();
+}
+
+function openVideoWindow(url){
+    console.log(
+        "動画を別ウィンドウで開きます:",
+        url
+    );
+    if(!url){
+        console.log(
+            "動画URLがありません"
+        );
+        return;
+    }
+    window.open(
+        url,
+        "_blank",
+        "width=1000,height=700"
+    );
+}
+
+async function getAPODMonth(startDate, endDate){
+  	// 日付を YYMMDD 形式に変換
+  	function formatDate(dateStr){
+    	return dateStr.replace(/-/g, "").slice(2);
+  	}
+  	// 期間を2つに分割
+  	const start = new Date(startDate + "T00:00:00");
+  	const end = new Date(endDate + "T00:00:00");
+  	const middle = new Date(
+    	start.getFullYear(),
+    	start.getMonth(),
+    	15
+  	);
+  	const ranges = [
+    	[
+      		startDate,
+      		middle.toISOString().slice(0, 10)
+    	],
+    	[
+      		new Date(
+        		start.getFullYear(),
+        		start.getMonth(),
+        		16
+     		)	.toISOString().slice(0, 10),
+      			endDate
+    	]
+  	];
+  	let allData = [];
+  	try{
+    // 2回に分けてNASAから取得
+    for(const range of ranges){
+      	const from = formatDate(range[0]);
+      	const to = formatDate(range[1]);
+ //     	const url =
+ //       	`${APOD_API}?api_key=${API_KEY}` +
+ //       	`&date_from=${from}` +
+ //       	`&date_to=${to}`;
+ 		const url =
+		`${APOD_API}?date_from=${from}` +
+		`&date_to=${to}`; 
+      	console.log("NASA分割取得:",range[0],"～",range[1]);
+      	const res = await fetch(url);
+      	if(!res.ok){
+        	throw new Error(
+          	"NASA APIエラー: " + res.status
+        	);
+      	}
+      	const data = await res.json();
+     	console.log("今回の取得件数:",data.length);
+      	for(const item of data){
+        	apodCache[item.date] = item;
+        	allData.push(item);
+        	console.log("取得日付:",item.date,item.title);
+      	}
+    }
+    console.log("NASA月間取得完了:",allData.length,"件");
+    return allData;
+  	}catch(error){
+    console.log("NASA月間通信エラー:",error);
+    return null;
+  	}
+}
+
+function getMonthStart(){
+  	const year = target.getFullYear();
+  	const month = target.getMonth() + 1;
+  	return `${year}-${String(month).padStart(2,"0")}-01`;
+}
+console.log("月初:",getMonthStart());
+
+function getMonthEnd(){
+  const year = target.getFullYear();
+  const month = target.getMonth();
+  const lastDay = new Date(year,month + 1,0).getDate();
+  return `${year}-${String(month + 1).padStart(2,"0")}-${String(lastDay).padStart(2,"0")}`;
+}
+
+function getAPODEnd(){
+  	const today = new Date(new Date().toISOString().slice(0,10));
+  	const monthEnd = new Date(target.getFullYear(),target.getMonth() + 1,0);
+    const end = monthEnd < today ? monthEnd : today;
+    const year = end.getFullYear();
+    const month = end.getMonth() + 1;
+    const day = end.getDate();
+    return `${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+}
+
+function isMonthCached(startDate, endDate){
+    console.log("月間キャッシュ確認:",startDate,"～",endDate);
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    for(
+      	let d = new Date(start);
+      	d <= end;
+      	d.setDate(d.getDate() + 1)
+    ){
+      　	const dateStr = d.toISOString().slice(0,10);
+        if(!apodCache[dateStr]){
+          	console.log("キャッシュなし:",dateStr);
+        	return false;
+        }
+      }
+      return true;
+}
+
+function isFutureMonth(){
+    const year = target.getFullYear();
+    const month = target.getMonth();
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const currentMonth = today.getMonth();
+    return (
+        year > currentYear ||
+        (
+            year === currentYear &&
+            month > currentMonth
+        )
+    );
+}
+console.log("未来の月:",isFutureMonth());
+console.log("APOD終了日:",getAPODEnd());
+console.log("月末:",getMonthEnd());
+document.getElementById("prevBtn").onclick = async function(){
+  	target = new Date(
+  	target.getFullYear(),
+  	target.getMonth() - 1,
+  	1
+  	);
+  	showMonth();
+// 最初にカレンダーを表示
+　	drawCalendar();
+  	console.log(
+    	"月初:",
+    	getMonthStart()
+  	);
+  	const startDate =
+    	getMonthStart();
+  	const endDate = getAPODEnd();
+  	if(isMonthCached(startDate, endDate)){
+   		console.log("月間キャッシュ使用:",startDate,"～",endDate);
+  	}else{
+    	await getAPODMonth(
+    	startDate,
+    	endDate
+    	);
+  	}
+  	drawCalendar();
+}
+
+document.getElementById("nextBtn").onclick =
+    async () => {
+        target.setMonth( target.getMonth() + 1 );
+        showMonth();
+        drawCalendar();
+        console.log("未来の月:",isFutureMonth());
+        console.log("月初:",getMonthStart());
+  	if(!isFutureMonth()){
+    	const startDate = getMonthStart();
+    	const endDate = getAPODEnd();
+    		if(isMonthCached(startDate, endDate)){
+      			console.log("月間キャッシュ使用:",startDate,"～",endDate);
+    		}else{
+      			await getAPODMonth( startDate,endDate);
+    		}
+  	}
+  	drawCalendar();
+};
+</script>
+
+
+</body>
+</html>
